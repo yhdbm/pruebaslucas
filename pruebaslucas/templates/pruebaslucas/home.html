@@ -1,0 +1,539 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Letras</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #000; }
+    body { font-family: "Comic Sans MS", "Chalkboard SE", "Arial Rounded MT Bold", sans-serif; }
+
+    #juego {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+      height: 100%;
+    }
+    #sonidos, #centro {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2.5vmin;
+      padding: 2vmin;
+      box-sizing: border-box;
+      min-width: 0;
+    }
+    #sonidos { border-right: 0.4vmin solid #333; }
+    #centro { gap: 4vmin; }
+
+    /* Columna 1: score */
+    #score {
+      display: flex;
+      justify-content: center;
+      gap: 8vmin;
+      font-size: 7vmin;
+      font-weight: bold;
+    }
+    #score .aciertos { color: #2ecc71; }
+    #score .errores { color: #ff5252; }
+
+    /* Columna 1: modos */
+    #modos { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8vmin; }
+    .modo {
+      font-size: 2vmin;
+      padding: 0.3vmin 1.2vmin;
+      color: #fff;
+      background: #222;
+      border: 0.2vmin solid #555;
+      border-radius: 1.5vmin;
+    }
+    .modo.activo { background: #fff; color: #000; border-color: #fff; }
+
+    /* Columna 1: audios */
+    .fila { position: relative; display: flex; justify-content: center; }
+    /* El carácter revelado va a la derecha del play sin descentrarlo. */
+    .revelado {
+      position: absolute;
+      left: calc(100% + 3vmin);
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 9vmin;
+      font-weight: bold;
+      color: #fff;
+      white-space: nowrap;
+    }
+    .revelado.correcto { color: #2ecc71; }
+    .play {
+      width: 13vmin;
+      height: 13vmin;
+      padding: 0;
+      border-radius: 50%;
+      background: #fff;
+      border: 1vmin solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .play svg { width: 55%; height: 55%; }
+    .play:active { transform: scale(0.95); }
+    .play.elegido { border-color: #ffd400; box-shadow: 0 0 0 1vmin #ffd400; }
+
+    /* Columna 2 */
+    .bandera { width: 18vmin; height: auto; border-radius: 1vmin; display: block; }
+    .bandera[hidden] { display: none; }
+    #letra {
+      color: #fff;
+      font-size: min(36vmin, 24vw);
+      line-height: 1.4;   /* espacio para las colas de g, j, p, q, y y los palos de b, d, h... */
+      user-select: none;
+    }
+
+    button { font-family: inherit; cursor: pointer; border: none; }
+    .texto {
+      font-size: 6vmin;
+      padding: 1.5vmin 6vmin;
+      color: #000;
+      background: #fff;
+      border-radius: 4vmin;
+    }
+    .texto:active { transform: scale(0.95); }
+    .texto:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+
+    #resultado {
+      min-height: 8vmin;
+      font-size: 6vmin;
+      font-weight: bold;
+      text-align: center;
+    }
+    #resultado.ok { color: #2ecc71; }
+    #resultado.mal { color: #ff5252; }
+    #resultado.aviso { color: #ffd400; }
+
+    /* Refrescar (protegido con la hora) y reloj */
+    #refrescar {
+      position: fixed;
+      top: 1.5vmin;
+      right: 1.5vmin;
+      width: 6vmin;
+      height: 6vmin;
+      padding: 0.8vmin;
+      background: #222;
+      border-radius: 50%;
+      opacity: 0.7;
+    }
+    #refrescar svg { width: 100%; height: 100%; display: block; }
+    #candado {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.85);
+      z-index: 10;
+    }
+    #candado[hidden] { display: none; }
+    #candado .caja { display: flex; align-items: center; gap: 2vmin; }
+    #clave {
+      width: 24vmin;
+      font-size: 7vmin;
+      text-align: center;
+      letter-spacing: 1vmin;
+      padding: 1vmin;
+      color: #fff;
+      background: #111;
+      border: 0.5vmin solid #555;
+      border-radius: 2vmin;
+    }
+    #clave.error { border-color: #ff5252; }
+    #cerrar { font-size: 5vmin; color: #fff; background: #333; border-radius: 50%; width: 8vmin; height: 8vmin; }
+    #reloj {
+      position: fixed;
+      right: 1.5vmin;
+      bottom: 1vmin;
+      font-size: 4vmin;
+      color: #888;
+    }
+  </style>
+</head>
+<body>
+  <button id="refrescar" type="button" aria-label="Refrescar">
+    <svg viewBox="0 0 24 24"><path fill="#fff" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+  </button>
+  <div id="candado" hidden>
+    <div class="caja">
+      <input id="clave" type="password" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="Contraseña">
+      <button id="cerrar" type="button" aria-label="Cerrar">✕</button>
+    </div>
+  </div>
+  <div id="reloj" aria-label="Hora"></div>
+
+  <div id="juego">
+
+    <!-- Columna 1: score, modos, audios y check -->
+    <div id="sonidos">
+      <div id="modos">
+        <button class="modo activo" type="button" data-modo="mixto">Mixto</button>
+        <button class="modo" type="button" data-modo="letras">Letras</button>
+        <button class="modo" type="button" data-modo="numeros">Números</button>
+      </div>
+
+      <div id="score" aria-label="Score">
+        <span class="aciertos">✓ <span id="aciertos">0</span></span>
+        <span class="errores">✗ <span id="errores">0</span></span>
+      </div>
+
+      <div class="fila">
+        <button class="play" type="button" data-i="0" aria-label="Sonido 1">
+          <svg viewBox="0 0 24 24"><path d="M6 3 L20 12 L6 21 Z" fill="#000"/></svg>
+        </button>
+        <span class="revelado"></span>
+      </div>
+      <div class="fila">
+        <button class="play" type="button" data-i="1" aria-label="Sonido 2">
+          <svg viewBox="0 0 24 24"><path d="M6 3 L20 12 L6 21 Z" fill="#000"/></svg>
+        </button>
+        <span class="revelado"></span>
+      </div>
+      <div class="fila">
+        <button class="play" type="button" data-i="2" aria-label="Sonido 3">
+          <svg viewBox="0 0 24 24"><path d="M6 3 L20 12 L6 21 Z" fill="#000"/></svg>
+        </button>
+        <span class="revelado"></span>
+      </div>
+
+      <button id="comprobar" class="texto" type="button">{% if idioma == "es" %}Comprobar{% else %}Check{% endif %}</button>
+      <div id="resultado" aria-live="polite"></div>
+    </div>
+
+    <!-- Columna 2: bandera, letra y next -->
+    <div id="centro">
+      <div id="banderas">
+        <svg id="bandera-es" class="bandera" viewBox="0 0 750 500" role="img" aria-label="Español" {% if idioma != "es" %}hidden{% endif %}>
+          <rect width="750" height="500" fill="#c60b1e"/>
+          <rect y="125" width="750" height="250" fill="#ffc400"/>
+        </svg>
+        <svg id="bandera-en" class="bandera" viewBox="0 0 60 30" role="img" aria-label="English" {% if idioma != "en" %}hidden{% endif %}>
+          <clipPath id="recorte-uk"><path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z"/></clipPath>
+          <rect width="60" height="30" fill="#012169"/>
+          <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/>
+          <path d="M0,0 L60,30 M60,0 L0,30" clip-path="url(#recorte-uk)" stroke="#c8102e" stroke-width="4"/>
+          <path d="M30,0 v30 M0,15 h60" stroke="#fff" stroke-width="10"/>
+          <path d="M30,0 v30 M0,15 h60" stroke="#c8102e" stroke-width="6"/>
+        </svg>
+      </div>
+      <div id="letra" data-idioma="{{ idioma }}">{{ letra }}</div>
+      <button id="next" class="texto" type="button">{% if idioma == "es" %}Siguiente{% else %}Next{% endif %}</button>
+    </div>
+
+  </div>
+
+  <script>
+    const el = document.getElementById("letra");
+    const boton = document.getElementById("next");
+    const botonComprobar = document.getElementById("comprobar");
+    const resultado = document.getElementById("resultado");
+    const playBtns = document.querySelectorAll(".play");
+    const reveladoEls = document.querySelectorAll(".revelado");
+    const modoBtns = document.querySelectorAll(".modo");
+    const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+    // Nombre de cada letra en cada idioma (para que la voz lea el nombre y no una palabra).
+    const NOMBRES = {
+      es: {
+        a: "a", b: "be", c: "ce", d: "de", e: "e", f: "efe", g: "ge", h: "hache", i: "i",
+        j: "jota", k: "ka", l: "ele", m: "eme", n: "ene", o: "o", p: "pe", q: "cu", r: "erre",
+        s: "ese", t: "te", u: "u", v: "uve", w: "uve doble", x: "equis", y: "i griega", z: "zeta"
+      },
+      en: {
+        a: "ay", b: "bee", c: "see", d: "dee", e: "ee", f: "eff", g: "gee", h: "aitch", i: "eye",
+        j: "jay", k: "kay", l: "el", m: "em", n: "en", o: "oh", p: "pee", q: "cue", r: "are",
+        s: "ess", t: "tee", u: "you", v: "vee", w: "double you", x: "ex", y: "why", z: "zee"
+      }
+    };
+
+    // Números del 0 al 100 en palabras.
+    const ES_MENOR_30 = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
+      "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve",
+      "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis",
+      "veintisiete", "veintiocho", "veintinueve"];
+    const ES_DECENAS = ["", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"];
+    const EN_MENOR_20 = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+      "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+    const EN_DECENAS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+
+    function numeroEnPalabras(n, lang) {
+      if (lang === "es") {
+        if (n < 30) return ES_MENOR_30[n];
+        if (n === 100) return "cien";
+        const u = n % 10;
+        return ES_DECENAS[Math.floor(n / 10)] + (u ? " y " + ES_MENOR_30[u] : "");
+      }
+      if (n < 20) return EN_MENOR_20[n];
+      if (n === 100) return "one hundred";
+      const u = n % 10;
+      return EN_DECENAS[Math.floor(n / 10)] + (u ? " " + EN_MENOR_20[u] : "");
+    }
+
+    const VOCES = { es: "es-MX", en: "en-US" };
+    const NOMBRES_HOMBRE = /david|mark|guy|ryan|eric|christopher|roger|steffan|davis|jason|tony|andrew|brian|pablo|raul|raúl|alvaro|álvaro|jorge|diego|carlos|enrique|alonso|tomas|tomás|gonzalo|lorenzo|manuel|sebastian|sebastián|roberto|\bmale\b|hombre/i;
+    const NOMBRES_MUJER = /female|zira|hazel|susan|helena|laura|sabela|elvira|sonia|mujer|jenny|aria|ava|emma|michelle|monica|mónica|paulina|lucia|lucía|samantha/i;
+
+    // Elige la voz masculina. Primero una multilingüe (la misma voz en los dos idiomas);
+    // si no hay, una masculina del idioma actual (en español, mejor hispanoamericana).
+    function vozHombre() {
+      const lang = VOCES[idioma].toLowerCase();
+      const prefijo = lang.slice(0, 2);
+      const voces = window.speechSynthesis.getVoices().map(v => ({ v, l: v.lang.replace("_", "-").toLowerCase() }));
+      const esHombre = x => NOMBRES_HOMBRE.test(x.v.name) && !NOMBRES_MUJER.test(x.v.name);
+
+      const multi = voces.find(x => /multilingual/i.test(x.v.name) && esHombre(x));
+      if (multi) return { voz: multi.v, multi: true };
+
+      const hombres = voces.filter(x => x.l.startsWith(prefijo) && esHombre(x));
+      const elegida = hombres.find(x => x.l === lang)
+        || (prefijo === "es" ? hombres.find(x => x.l !== "es-es") : null)
+        || hombres[0];
+      return { voz: elegida ? elegida.v : null, multi: false };
+    }
+    const TEXTOS = {
+      es: { next: "Siguiente", check: "Comprobar", ok: "¡Correcto!", mal: "Incorrecto",
+            aviso: "Primero escucha un sonido", mixto: "Mixto", letras: "Letras", numeros: "Números" },
+      en: { next: "Next", check: "Check", ok: "Correct!", mal: "Wrong",
+            aviso: "Listen to a sound first", mixto: "Mixed", letras: "Letters", numeros: "Numbers" }
+    };
+
+    let idioma = el.dataset.idioma;
+    let modo = "mixto";       // mixto | letras | numeros
+    let sonidos = ["", "", ""];   // carácter que suena en cada botón de play (todos distintos)
+    let correcto = 0;             // índice del botón cuyo sonido coincide con el mostrado
+    let ultimo = null;        // último botón de play pulsado
+    let aciertos = 0;
+    let errores = 0;
+    let comprobada = false;   // la ronda actual ya se ha comprobado
+
+    function esNumero(c) { return /^\d+$/.test(c); }
+
+    function generar(tipo) {
+      if (tipo === "numero") return String(Math.floor(Math.random() * 101));
+      return LETRAS[Math.floor(Math.random() * LETRAS.length)];
+    }
+
+    function elegirTipo() {
+      if (modo === "letras") return "letra";
+      if (modo === "numeros") return "numero";
+      return Math.random() < 0.5 ? "letra" : "numero";
+    }
+
+    // Audios pregrabados (Azure). Si un archivo falta o no se puede reproducir, se usa la voz del navegador.
+    const AUDIO_BASE = "{% static 'pruebaslucas/audio/' %}";
+    let audioActual = null;
+
+    function detener() {
+      if (audioActual) { audioActual.pause(); audioActual = null; }
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    }
+
+    function hablar(caracter) {
+      detener();
+      const a = new Audio(`${AUDIO_BASE}${idioma}/${caracter.toLowerCase()}.mp3`);
+      audioActual = a;
+      let respaldo = false;
+      const usarRespaldo = () => {
+        if (respaldo || audioActual !== a) return;
+        respaldo = true;
+        hablarConVoz(caracter);
+      };
+      a.addEventListener("error", usarRespaldo);
+      a.play().catch(usarRespaldo);
+    }
+
+    function hablarConVoz(caracter) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const texto = esNumero(caracter)
+        ? numeroEnPalabras(Number(caracter), idioma)
+        : NOMBRES[idioma][caracter.toLowerCase()];
+      const u = new SpeechSynthesisUtterance(texto);
+      u.lang = VOCES[idioma];
+      u.rate = 0.8;
+      const { voz, multi } = vozHombre();
+      if (voz) {
+        u.voice = voz;
+        // Una voz multilingüe habla el idioma que se le pida; una normal usa el suyo.
+        u.lang = multi ? VOCES[idioma] : voz.lang;
+      } else {
+        u.pitch = 0.6;   // sin voz masculina disponible: tono grave para acercarse
+      }
+      window.speechSynthesis.speak(u);
+    }
+
+    function prepararSonidos() {
+      const actual = el.textContent;
+      const tipo = esNumero(actual) ? "numero" : "letra";
+      // Dos opciones incorrectas, distintas entre sí y distintas de la correcta
+      // (a y A cuentan como la misma, porque suenan igual).
+      const usados = [actual.toLowerCase()];
+      const otros = [];
+      while (otros.length < sonidos.length - 1) {
+        const c = generar(tipo);
+        if (usados.includes(c.toLowerCase())) continue;
+        usados.push(c.toLowerCase());
+        otros.push(c);
+      }
+      correcto = Math.floor(Math.random() * sonidos.length);
+      let k = 0;
+      for (let i = 0; i < sonidos.length; i++) {
+        sonidos[i] = i === correcto ? actual : otros[k++];
+      }
+      ultimo = null;
+      comprobada = false;
+      botonComprobar.disabled = false;
+      playBtns.forEach(b => b.classList.remove("elegido"));
+      reveladoEls.forEach(r => { r.textContent = ""; r.classList.remove("correcto"); });
+      resultado.textContent = "";
+      resultado.className = "";
+    }
+
+    function aplicarIdioma() {
+      document.getElementById("bandera-es").toggleAttribute("hidden", idioma !== "es");
+      document.getElementById("bandera-en").toggleAttribute("hidden", idioma !== "en");
+      boton.textContent = TEXTOS[idioma].next;
+      botonComprobar.textContent = TEXTOS[idioma].check;
+      modoBtns.forEach(b => { b.textContent = TEXTOS[idioma][b.dataset.modo]; });
+    }
+
+    function siguiente() {
+      const tipo = elegirTipo();
+      let nueva;
+      do { nueva = generar(tipo); }
+      while (nueva.toLowerCase() === el.textContent.toLowerCase());
+      el.textContent = nueva;
+      idioma = Math.random() < 0.5 ? "es" : "en";
+      aplicarIdioma();
+      detener();
+      prepararSonidos();
+    }
+
+    playBtns.forEach(b => b.addEventListener("click", () => {
+      const i = Number(b.dataset.i);
+      if (!comprobada) {
+        ultimo = i;
+        playBtns.forEach(x => x.classList.toggle("elegido", x === b));
+        resultado.textContent = "";
+        resultado.className = "";
+      }
+      hablar(sonidos[i]);
+    }));
+
+    botonComprobar.addEventListener("click", () => {
+      if (ultimo === null) {
+        resultado.textContent = TEXTOS[idioma].aviso;
+        resultado.className = "aviso";
+        return;
+      }
+      const acierto = ultimo === correcto;
+      resultado.textContent = acierto ? TEXTOS[idioma].ok : TEXTOS[idioma].mal;
+      resultado.className = acierto ? "ok" : "mal";
+      comprobada = true;
+      botonComprobar.disabled = true;
+      if (acierto) aciertos++; else errores++;
+      document.getElementById("aciertos").textContent = aciertos;
+      document.getElementById("errores").textContent = errores;
+      guardar();
+      // Revela el carácter que corresponde a cada audio.
+      reveladoEls.forEach((r, i) => {
+        r.textContent = sonidos[i];
+        r.classList.toggle("correcto", i === correcto);
+      });
+    });
+
+    modoBtns.forEach(b => b.addEventListener("click", () => {
+      modo = b.dataset.modo;
+      modoBtns.forEach(x => x.classList.toggle("activo", x === b));
+      guardar();
+      siguiente();
+    }));
+
+    // Guardado en el navegador: score y modo sobreviven a recargar la página.
+    const CLAVE = "pruebaslucas.estado";
+
+    function guardar() {
+      try {
+        localStorage.setItem(CLAVE, JSON.stringify({ aciertos, errores, modo }));
+      } catch (e) { /* almacenamiento no disponible: se sigue sin guardar */ }
+    }
+
+    function cargar() {
+      try {
+        const g = JSON.parse(localStorage.getItem(CLAVE) || "null");
+        if (!g) return;
+        aciertos = Number.isInteger(g.aciertos) && g.aciertos >= 0 ? g.aciertos : 0;
+        errores = Number.isInteger(g.errores) && g.errores >= 0 ? g.errores : 0;
+        if (["mixto", "letras", "numeros"].includes(g.modo)) modo = g.modo;
+      } catch (e) { /* datos corruptos o no disponibles: se empieza de cero */ }
+      document.getElementById("aciertos").textContent = aciertos;
+      document.getElementById("errores").textContent = errores;
+      modoBtns.forEach(x => x.classList.toggle("activo", x.dataset.modo === modo));
+    }
+
+    // Pasar a la siguiente sin haber comprobado cuenta como error.
+    boton.addEventListener("click", () => {
+      if (!comprobada) {
+        errores++;
+        document.getElementById("errores").textContent = errores;
+        guardar();
+      }
+      siguiente();
+    });
+
+    // Reloj abajo a la derecha y refrescar protegido con la hora (9:14 -> "914").
+    const reloj = document.getElementById("reloj");
+    const candado = document.getElementById("candado");
+    const claveInput = document.getElementById("clave");
+
+    function horaTexto() {
+      const d = new Date();
+      return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+    function claveActual() { return horaTexto().replace(":", ""); }
+    function pintarReloj() { reloj.textContent = horaTexto(); }
+    function cerrarCandado() { candado.hidden = true; claveInput.value = ""; }
+
+    document.getElementById("refrescar").addEventListener("click", () => {
+      claveInput.value = "";
+      candado.hidden = false;
+      claveInput.focus();
+    });
+    document.getElementById("cerrar").addEventListener("click", cerrarCandado);
+    candado.addEventListener("click", e => { if (e.target === candado) cerrarCandado(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") cerrarCandado(); });
+    claveInput.addEventListener("input", () => {
+      const esperada = claveActual();
+      if (claveInput.value === esperada) {
+        // Reinicia el score y vuelve a Mixto antes de recargar.
+        aciertos = 0;
+        errores = 0;
+        modo = "mixto";
+        guardar();
+        location.reload();
+      } else if (claveInput.value.length >= esperada.length) {
+        claveInput.value = "";
+        claveInput.classList.add("error");
+        setTimeout(() => claveInput.classList.remove("error"), 500);
+      }
+    });
+
+    pintarReloj();
+    setInterval(pintarReloj, 1000);
+
+    cargar();
+    if (modo === "mixto") {
+      aplicarIdioma();
+      prepararSonidos();
+    } else {
+      siguiente();   // el primer carácter debe respetar el modo recuperado
+    }
+  </script>
+</body>
+</html>
