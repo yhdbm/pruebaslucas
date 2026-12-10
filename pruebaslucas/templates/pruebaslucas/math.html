@@ -1,0 +1,702 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Math</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #000; }
+    body { font-family: "Comic Sans MS", "Chalkboard SE", "Arial Rounded MT Bold", sans-serif; }
+
+    #juego {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;   /* móviles: descuenta las barras del navegador */
+    }
+    /* Cada panel tiene la misma rejilla: contenido, botón y espacio reservado para el resultado.
+       Así Next y Enviar quedan siempre a la misma altura y el resultado nunca se sale. */
+    #sonidos, #centro {
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto 11vmin;
+      justify-items: center;
+      padding: 2vmin;
+      box-sizing: border-box;
+      min-width: 0;
+      min-height: 0;
+    }
+    .contenido {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2vmin;
+      width: 100%;
+      min-height: 0;
+    }
+    /* Paneles intercambiados: cálculo a la izquierda, opciones a la derecha. */
+    #centro { order: 1; }
+    #sonidos { order: 2; border-left: 0.4vmin solid #333; }
+    #resultado {
+      align-self: center;
+      width: 100%;
+      min-height: 0;
+      font-size: 5vmin;
+      line-height: 1.1;
+    }
+    /* Columna 1: score */
+    #score {
+      display: flex;
+      justify-content: center;
+      gap: 8vmin;
+      font-size: 7vmin;
+      font-weight: bold;
+    }
+    #score .aciertos { color: #2ecc71; }
+    #score .errores { color: #ff5252; }
+
+    /* Columna 1: modos */
+    #modos { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8vmin; }
+    .modo {
+      font-size: 2vmin;
+      padding: 0.3vmin 1.2vmin;
+      color: #fff;
+      background: #222;
+      border: 0.2vmin solid #555;
+      border-radius: 1.5vmin;
+    }
+    .modo.activo { background: #fff; color: #000; border-color: #fff; }
+
+    /* Columna 1: audios */
+    .fila { position: relative; display: flex; justify-content: center; }
+    /* El carácter revelado va a la derecha del play sin descentrarlo. */
+    .revelado {
+      position: absolute;
+      left: calc(100% + 3vmin);
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 9vmin;
+      font-weight: bold;
+      color: #fff;
+      white-space: nowrap;
+    }
+    .revelado.correcto { color: #2ecc71; }
+    .play {
+      width: 13vmin;
+      height: 13vmin;
+      padding: 0;
+      border-radius: 50%;
+      background: #fff;
+      border: 1vmin solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .play svg { width: 55%; height: 55%; }
+    .play:active { transform: scale(0.95); }
+    .play.elegido { border-color: #ffd400; box-shadow: 0 0 0 1vmin #ffd400; }
+
+    /* Columna 2 */
+    .bandera { width: 18vmin; height: auto; border-radius: 1vmin; display: block; }
+    .bandera[hidden] { display: none; }
+    #letra {
+      color: #fff;
+      font-size: min(36vmin, 24vw);
+      line-height: 1.4;   /* espacio para las colas de g, j, p, q, y y los palos de b, d, h... */
+      user-select: none;
+    }
+
+    button { font-family: inherit; cursor: pointer; border: none; }
+    .texto {
+      font-size: 6vmin;
+      padding: 1.5vmin 6vmin;
+      color: #000;
+      background: #fff;
+      border-radius: 4vmin;
+    }
+    .texto:active { transform: scale(0.95); }
+    .texto:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+
+    #resultado { font-weight: bold; text-align: center; }
+    #resultado.ok { color: #2ecc71; }
+    #resultado.mal { color: #ff5252; }
+    #resultado.aviso { color: #ffd400; }
+
+    /* Refrescar (protegido con la hora) y reloj */
+    #refrescar {
+      position: fixed;
+      top: 1.5vmin;
+      right: 1.5vmin;
+      width: 6vmin;
+      height: 6vmin;
+      padding: 0.8vmin;
+      background: #222;
+      border-radius: 50%;
+      opacity: 0.7;
+    }
+    #refrescar svg { width: 100%; height: 100%; display: block; }
+    #candado {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.85);
+      z-index: 10;
+    }
+    #candado[hidden] { display: none; }
+    #candado .caja { display: flex; align-items: center; gap: 2vmin; }
+    #clave {
+      width: 24vmin;
+      font-size: 7vmin;
+      text-align: center;
+      letter-spacing: 1vmin;
+      padding: 1vmin;
+      color: #fff;
+      background: #111;
+      border: 0.5vmin solid #555;
+      border-radius: 2vmin;
+    }
+    #clave.error { border-color: #ff5252; }
+    #cerrar { font-size: 5vmin; color: #fff; background: #333; border-radius: 50%; width: 8vmin; height: 8vmin; }
+    #reloj {
+      position: fixed;
+      right: 1.5vmin;
+      bottom: 1vmin;
+      font-size: 4vmin;
+      color: #888;
+    }
+    /* Menú superior: se despliega al pasar el cursor por la franja de arriba. */
+    #menu {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3vmin;
+      z-index: 20;
+    }
+    #menu nav {
+      display: flex;
+      justify-content: center;
+      gap: 2vmin;
+      padding: 1.5vmin;
+      background: rgba(20, 20, 20, 0.95);
+      border-bottom: 0.3vmin solid #333;
+      transform: translateY(-100%);
+      transition: transform 0.2s ease;
+    }
+    #menu:hover nav, #menu:focus-within nav { transform: translateY(0); }
+    #menu a {
+      font-size: 4vmin;
+      padding: 0.8vmin 3vmin;
+      color: #fff;
+      background: #222;
+      border: 0.2vmin solid #555;
+      border-radius: 2vmin;
+      text-decoration: none;
+    }
+    #menu a.activo { background: #fff; color: #000; border-color: #fff; }
+    #operacion {
+      color: #fff;
+      font-size: min(20vmin, 11vw);
+      line-height: 1.2;
+      white-space: nowrap;
+      user-select: none;
+    }
+    #opciones { display: flex; flex-direction: column; gap: 2vmin; width: 100%; align-items: center; }
+    .opcion {
+      width: min(40vmin, 70%);
+      font-size: 10vmin;
+      font-weight: bold;
+      padding: 0.5vmin 0;
+      color: #000;
+      background: #fff;
+      border: 1vmin solid transparent;
+      border-radius: 4vmin;
+    }
+    .play.chico { width: 9vmin; height: 9vmin; border-width: 0.6vmin; }
+    .opcion:active { transform: scale(0.95); }
+    .opcion.elegida { border-color: #ffd400; box-shadow: 0 0 0 1vmin #ffd400; }
+    .opcion.correcta { background: #2ecc71; }
+    .opcion.incorrecta { background: #ff5252; }
+    /* Móviles en vertical: un panel encima del otro. */
+    @media (orientation: portrait) {
+      #juego { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      #sonidos { border-left: none; border-top: 0.4vmin solid #333; }
+      #sonidos, #centro { grid-template-rows: minmax(0, 1fr) auto 9vmin; }
+      #resultado { font-size: min(5vmin, 2.6vh); }
+      /* Cada panel mide la mitad de la altura: los tamaños también dependen de vh. */
+      .contenido { gap: min(2vmin, 1vh); }
+      #score { font-size: min(7vmin, 4vh); }
+      .bandera { width: min(18vmin, 9vh); }
+      #operacion { font-size: min(20vmin, 11vw, 9vh); }
+      .play.chico { width: min(9vmin, 5vh); height: min(9vmin, 5vh); }
+      #opciones { gap: min(2vmin, 1vh); }
+      .opcion { font-size: min(10vmin, 4.5vh); border-width: min(1vmin, 0.5vh); }
+      .texto { font-size: min(6vmin, 3.2vh); padding: min(1.5vmin, 0.8vh) min(6vmin, 3vh); }
+    }
+  </style>
+</head>
+<body>
+  <div id="menu">
+    <nav>
+      <a href="{% url 'home' %}"{% if seccion == "pronunciation" %} class="activo"{% endif %}>Pronunciation</a>
+      <a href="{% url 'math' %}"{% if seccion == "math" %} class="activo"{% endif %}>Math</a>
+    </nav>
+  </div>
+  <button id="refrescar" type="button" aria-label="Refrescar">
+    <svg viewBox="0 0 24 24"><path fill="#fff" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+  </button>
+  <div id="candado" hidden>
+    <div class="caja">
+      <input id="clave" type="password" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="Contraseña">
+      <button id="cerrar" type="button" aria-label="Cerrar">✕</button>
+    </div>
+  </div>
+  <div id="reloj" aria-label="Hora"></div>
+
+  <div id="juego">
+
+    <!-- Panel izquierdo: cálculo y next -->
+    <div id="centro">
+     <div class="contenido">
+      <div id="banderas">
+        <svg id="bandera-es" class="bandera" viewBox="0 0 750 500" role="img" aria-label="Español" {% if idioma != "es" %}hidden{% endif %}>
+          <rect width="750" height="500" fill="#c60b1e"/>
+          <rect y="125" width="750" height="250" fill="#ffc400"/>
+        </svg>
+        <svg id="bandera-en" class="bandera" viewBox="0 0 60 30" role="img" aria-label="English" {% if idioma != "en" %}hidden{% endif %}>
+          <clipPath id="recorte-uk"><path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z"/></clipPath>
+          <rect width="60" height="30" fill="#012169"/>
+          <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/>
+          <path d="M0,0 L60,30 M60,0 L0,30" clip-path="url(#recorte-uk)" stroke="#c8102e" stroke-width="4"/>
+          <path d="M30,0 v30 M0,15 h60" stroke="#fff" stroke-width="10"/>
+          <path d="M30,0 v30 M0,15 h60" stroke="#c8102e" stroke-width="6"/>
+        </svg>
+      </div>
+      <div id="operacion" aria-live="polite"></div>
+      <button id="leer" class="play chico" type="button" aria-label="Leer el cálculo">
+        <svg viewBox="0 0 24 24"><path d="M6 3 L20 12 L6 21 Z" fill="#000"/></svg>
+      </button>
+     </div>
+      <button id="next" class="texto" type="button"></button>
+    </div>
+
+    <!-- Panel derecho: 3 opciones de respuesta -->
+    <div id="sonidos">
+     <div class="contenido">
+      <div id="score" aria-label="Score">
+        <span class="aciertos">✓ <span id="aciertos">0</span></span>
+        <span class="errores">✗ <span id="errores">0</span></span>
+      </div>
+
+      <div id="opciones">
+        <button class="opcion" type="button"></button>
+        <button class="opcion" type="button"></button>
+        <button class="opcion" type="button"></button>
+      </div>
+     </div>
+      <button id="comprobar" class="texto" type="button"></button>
+      <div id="resultado" aria-live="polite"></div>
+    </div>
+
+  </div>
+
+  <script>
+    const operacion = document.getElementById("operacion");
+    const MAX = 10;
+    const boton = document.getElementById("next");
+    const botonComprobar = document.getElementById("comprobar");
+    const resultado = document.getElementById("resultado");
+
+    // Números del 0 al 100 en palabras.
+    const ES_MENOR_30 = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
+      "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve",
+      "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis",
+      "veintisiete", "veintiocho", "veintinueve"];
+    const ES_DECENAS = ["", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"];
+    const EN_MENOR_20 = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+      "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+    const EN_DECENAS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+
+    function numeroEnPalabras(n, lang) {
+      if (lang === "es") {
+        if (n < 30) return ES_MENOR_30[n];
+        if (n === 100) return "cien";
+        const u = n % 10;
+        return ES_DECENAS[Math.floor(n / 10)] + (u ? " y " + ES_MENOR_30[u] : "");
+      }
+      if (n < 20) return EN_MENOR_20[n];
+      if (n === 100) return "one hundred";
+      const u = n % 10;
+      return EN_DECENAS[Math.floor(n / 10)] + (u ? " " + EN_MENOR_20[u] : "");
+    }
+
+    const VOCES = { es: "es-MX", en: "en-US" };
+    const NOMBRES_HOMBRE = /david|mark|guy|ryan|eric|christopher|roger|steffan|davis|jason|tony|andrew|brian|pablo|raul|raúl|alvaro|álvaro|jorge|diego|carlos|enrique|alonso|tomas|tomás|gonzalo|lorenzo|manuel|sebastian|sebastián|roberto|\bmale\b|hombre/i;
+    const NOMBRES_MUJER = /female|zira|hazel|susan|helena|laura|sabela|elvira|sonia|mujer|jenny|aria|ava|emma|michelle|monica|mónica|paulina|lucia|lucía|samantha/i;
+
+    // Elige la voz masculina. Primero una multilingüe (la misma voz en los dos idiomas);
+    // si no hay, una masculina del idioma actual (en español, mejor hispanoamericana).
+    function vozHombre() {
+      const lang = VOCES[idioma].toLowerCase();
+      const prefijo = lang.slice(0, 2);
+      const voces = window.speechSynthesis.getVoices().map(v => ({ v, l: v.lang.replace("_", "-").toLowerCase() }));
+      const esHombre = x => NOMBRES_HOMBRE.test(x.v.name) && !NOMBRES_MUJER.test(x.v.name);
+
+      const multi = voces.find(x => /multilingual/i.test(x.v.name) && esHombre(x));
+      if (multi) return { voz: multi.v, multi: true };
+
+      const hombres = voces.filter(x => x.l.startsWith(prefijo) && esHombre(x));
+      const elegida = hombres.find(x => x.l === lang)
+        || (prefijo === "es" ? hombres.find(x => x.l !== "es-es") : null)
+        || hombres[0];
+      return { voz: elegida ? elegida.v : null, multi: false };
+    }
+    const TEXTOS = {
+      es: { next: "Siguiente", check: "Enviar", ok: "¡Correcto!", mal: "Incorrecto", aviso: "Primero elige un número" },
+      en: { next: "Next", check: "Submit", ok: "Correct!", mal: "Wrong", aviso: "Pick a number first" }
+    };
+    let idioma = Math.random() < 0.5 ? "es" : "en";
+    let elegida = null;       // botón de opción elegido
+    let comprobada = false;   // la ronda actual ya se ha enviado
+    let aciertos = 0;
+    let errores = 0;
+
+    // Efectos de sonido sintetizados (sin archivos): aplausos y pedo.
+    let ctxAudio = null;
+    function audioCtx() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctxAudio) ctxAudio = new AC();
+      if (ctxAudio.state === "suspended") ctxAudio.resume();
+      return ctxAudio;
+    }
+
+    function ruido(ctx, seg) {
+      const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seg), ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return buf;
+    }
+
+    // Eco de sala corto: ruido que se apaga, usado como respuesta al impulso.
+    function salaImpulso(ctx) {
+      const n = Math.ceil(ctx.sampleRate * 0.7);
+      const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+      }
+      return buf;
+    }
+
+    // Una multitud: cientos de palmadas cortas, suaves y repartidas en estéreo.
+    // Entra deprisa, se mantiene y se apaga despacio, con un poco de eco.
+    function sonarAplausos() {
+      const ctx = audioCtx();
+      if (!ctx) return;
+      const t0 = ctx.currentTime + 0.02;
+      const dur = 2.6;
+
+      const maestro = ctx.createGain();
+      maestro.gain.value = 0.7;
+      const comp = ctx.createDynamicsCompressor();   // evita picos estridentes al solaparse
+      comp.threshold.value = -18;
+      comp.ratio.value = 6;
+      const sala = ctx.createConvolver();
+      sala.buffer = salaImpulso(ctx);
+      const seco = ctx.createGain(); seco.gain.value = 0.8;
+      const mojado = ctx.createGain(); mojado.gain.value = 0.35;
+      maestro.connect(seco).connect(comp);
+      maestro.connect(sala).connect(mojado).connect(comp);
+      comp.connect(ctx.destination);
+
+      const base = ruido(ctx, 1);
+      // Densidad: sube en ~0,3 s, se sostiene y cae con la cola final.
+      const densidad = x => x < 0.12 ? x / 0.12 : Math.pow(1 - (x - 0.12) / 0.88, 1.6);
+
+      for (let i = 0; i < 320; i++) {
+        // Más palmadas donde la densidad es alta (muestreo por rechazo).
+        let x;
+        do { x = Math.random(); } while (Math.random() > densidad(x));
+        const t = t0 + x * dur;
+        const fuerza = (0.25 + Math.random() * 0.75) * (0.4 + 0.6 * densidad(x));
+
+        const src = ctx.createBufferSource();
+        src.buffer = base;
+        src.playbackRate.value = 0.8 + Math.random() * 0.5;
+        const paso = ctx.createBiquadFilter();       // quita el siseo agudo
+        paso.type = "lowpass";
+        paso.frequency.value = 3500 + Math.random() * 1500;
+        const cuerpo = ctx.createBiquadFilter();     // el "clap" vive en medios, no en graves
+        cuerpo.type = "bandpass";
+        cuerpo.frequency.value = 900 + Math.random() * 1600;
+        cuerpo.Q.value = 0.9 + Math.random() * 0.8;
+        const g = ctx.createGain();
+        const largo = 0.025 + Math.random() * 0.04;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(fuerza, t + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0005, t + largo);
+        let salida = src.connect(paso).connect(cuerpo).connect(g);
+        if (ctx.createStereoPanner) {
+          const p = ctx.createStereoPanner();
+          p.pan.value = Math.random() * 1.6 - 0.8;
+          salida = salida.connect(p);
+        }
+        salida.connect(maestro);
+        src.start(t, Math.random() * 0.9, largo + 0.02);
+      }
+    }
+
+    // Tono grave que baja, con vibración rápida de amplitud y algo de ruido.
+    function sonarPedo() {
+      const ctx = audioCtx();
+      if (!ctx) return;
+      const t0 = ctx.currentTime, dur = 0.8;
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(110, t0);
+      osc.frequency.exponentialRampToValueAtTime(45, t0 + dur);
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 38;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 0.5;
+      const amp = ctx.createGain();
+      amp.gain.setValueAtTime(0.5, t0);
+      amp.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+      lfo.connect(lfoGain).connect(amp.gain);
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 500;
+      osc.connect(lp);
+      const src = ctx.createBufferSource();
+      src.buffer = ruido(ctx, dur);
+      const ng = ctx.createGain();
+      ng.gain.value = 0.15;
+      src.connect(ng).connect(lp);
+      lp.connect(amp).connect(ctx.destination);
+      osc.start(t0); lfo.start(t0); src.start(t0);
+      osc.stop(t0 + dur); lfo.stop(t0 + dur);
+    }
+
+    // Guardado en el navegador: el score sobrevive a recargar la página.
+    const CLAVE = "pruebaslucas.math.estado";
+
+    function pintarScore() {
+      document.getElementById("aciertos").textContent = aciertos;
+      document.getElementById("errores").textContent = errores;
+    }
+
+    function guardar() {
+      try {
+        localStorage.setItem(CLAVE, JSON.stringify({ aciertos, errores }));
+      } catch (e) { /* almacenamiento no disponible: se sigue sin guardar */ }
+    }
+
+    function cargar() {
+      try {
+        const g = JSON.parse(localStorage.getItem(CLAVE) || "null");
+        if (g) {
+          aciertos = Number.isInteger(g.aciertos) && g.aciertos >= 0 ? g.aciertos : 0;
+          errores = Number.isInteger(g.errores) && g.errores >= 0 ? g.errores : 0;
+        }
+      } catch (e) { /* datos corruptos o no disponibles: se empieza de cero */ }
+      pintarScore();
+    }
+
+    function aplicarIdioma() {
+      document.getElementById("bandera-es").toggleAttribute("hidden", idioma !== "es");
+      document.getElementById("bandera-en").toggleAttribute("hidden", idioma !== "en");
+      boton.textContent = TEXTOS[idioma].next;
+      botonComprobar.textContent = TEXTOS[idioma].check;
+    }
+
+    // Audios pregrabados (Azure). Si un archivo falta o no se puede reproducir, se usa la voz del navegador.
+    const AUDIO_BASE = "{% static 'pruebaslucas/audio/' %}";
+    let audioActual = null;
+
+    function detener() {
+      if (audioActual) { audioActual.pause(); audioActual = null; }
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    }
+
+    function hablar(caracter) {
+      detener();
+      const a = new Audio(`${AUDIO_BASE}${idioma}/${caracter.toLowerCase()}.mp3`);
+      audioActual = a;
+      let respaldo = false;
+      const usarRespaldo = () => {
+        if (respaldo || audioActual !== a) return;
+        respaldo = true;
+        hablarConVoz(caracter);
+      };
+      a.addEventListener("error", usarRespaldo);
+      a.play().catch(usarRespaldo);
+    }
+
+    function hablarConVoz(caracter) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      hablarTexto(numeroEnPalabras(Number(caracter), idioma));
+    }
+
+    function hablarTexto(texto) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(texto);
+      u.lang = VOCES[idioma];
+      u.rate = 0.8;
+      const { voz, multi } = vozHombre();
+      if (voz) {
+        u.voice = voz;
+        // Una voz multilingüe habla el idioma que se le pida; una normal usa el suyo.
+        u.lang = multi ? VOCES[idioma] : voz.lang;
+      } else {
+        u.pitch = 0.6;   // sin voz masculina disponible: tono grave para acercarse
+      }
+      window.speechSynthesis.speak(u);
+    }
+
+
+    const opcionBtns = document.querySelectorAll(".opcion");
+    let actual = null;   // cálculo en pantalla
+    let correcto = 0;   // resultado del cálculo actual
+
+    // Suma: a + b <= 10. Resta: a - b >= 0. Los números van de 0 a 10.
+    function generar() {
+      const suma = Math.random() < 0.5;
+      const a = Math.floor(Math.random() * (MAX + 1));
+      const b = Math.floor(Math.random() * (suma ? MAX - a + 1 : a + 1));
+      return { texto: `${a} ${suma ? "+" : "\u2212"} ${b}`, resultado: suma ? a + b : a - b, a, b, suma };
+    }
+
+    // El resultado correcto más dos números distintos entre sí y del resultado, en orden aleatorio.
+    function prepararOpciones() {
+      const valores = [correcto];
+      while (valores.length < opcionBtns.length) {
+        const n = Math.floor(Math.random() * (MAX + 1));
+        if (!valores.includes(n)) valores.push(n);
+      }
+      for (let i = valores.length - 1; i > 0; i--) {   // Fisher-Yates
+        const j = Math.floor(Math.random() * (i + 1));
+        [valores[i], valores[j]] = [valores[j], valores[i]];
+      }
+      opcionBtns.forEach((b, i) => {
+        b.textContent = valores[i];
+        b.classList.remove("elegida", "correcta", "incorrecta");
+      });
+      elegida = null;
+      comprobada = false;
+      botonComprobar.disabled = false;
+      resultado.textContent = "";
+      resultado.className = "";
+    }
+
+    function siguiente() {
+      let nueva;
+      do { nueva = generar(); } while (nueva.texto === operacion.textContent);
+      operacion.textContent = nueva.texto;
+      correcto = nueva.resultado;
+      actual = nueva;
+      idioma = Math.random() < 0.5 ? "es" : "en";
+      aplicarIdioma();
+      detener();
+      prepararOpciones();
+    }
+
+    // Cada clic lee el número en el idioma de la bandera; antes de enviar, además lo selecciona.
+    opcionBtns.forEach(b => b.addEventListener("click", () => {
+      if (!comprobada) {
+        elegida = b;
+        opcionBtns.forEach(x => x.classList.toggle("elegida", x === b));
+        resultado.textContent = "";
+        resultado.className = "";
+      }
+      hablar(b.textContent);
+    }));
+
+    botonComprobar.addEventListener("click", () => {
+      if (!elegida) {
+        resultado.textContent = TEXTOS[idioma].aviso;
+        resultado.className = "aviso";
+        return;
+      }
+      const acierto = Number(elegida.textContent) === correcto;
+      resultado.textContent = acierto ? TEXTOS[idioma].ok : TEXTOS[idioma].mal;
+      resultado.className = acierto ? "ok" : "mal";
+      comprobada = true;
+      botonComprobar.disabled = true;
+      if (acierto) aciertos++; else errores++;
+      detener();
+      if (acierto) sonarAplausos(); else sonarPedo();
+      pintarScore();
+      guardar();
+      opcionBtns.forEach(x => {
+        x.classList.remove("elegida");
+        if (Number(x.textContent) === correcto) x.classList.add("correcta");
+      });
+      if (!acierto) elegida.classList.add("incorrecta");
+    });
+
+    // Lee el cálculo en el idioma de la bandera: "seis menos uno" / "six minus one".
+    document.getElementById("leer").addEventListener("click", () => {
+      detener();
+      const op = actual.suma ? (idioma === "es" ? "más" : "plus") : (idioma === "es" ? "menos" : "minus");
+      hablarTexto(`${numeroEnPalabras(actual.a, idioma)} ${op} ${numeroEnPalabras(actual.b, idioma)}`);
+    });
+
+    // Pasar a la siguiente sin haber enviado cuenta como error.
+    document.getElementById("next").addEventListener("click", () => {
+      if (!comprobada) {
+        errores++;
+        pintarScore();
+        guardar();
+      }
+      siguiente();
+    });
+
+    // Reloj abajo a la derecha y refrescar protegido con la hora (9:14 -> "914").
+    const reloj = document.getElementById("reloj");
+    const candado = document.getElementById("candado");
+    const claveInput = document.getElementById("clave");
+
+    function horaTexto() {
+      const d = new Date();
+      return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+    function claveActual() { return horaTexto().replace(":", ""); }
+    function pintarReloj() { reloj.textContent = horaTexto(); }
+    function cerrarCandado() { candado.hidden = true; claveInput.value = ""; }
+
+    document.getElementById("refrescar").addEventListener("click", () => {
+      claveInput.value = "";
+      candado.hidden = false;
+      claveInput.focus();
+    });
+    document.getElementById("cerrar").addEventListener("click", cerrarCandado);
+    candado.addEventListener("click", e => { if (e.target === candado) cerrarCandado(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") cerrarCandado(); });
+    claveInput.addEventListener("input", () => {
+      const esperada = claveActual();
+      if (claveInput.value === esperada) {
+        // Reinicia el score antes de recargar.
+        aciertos = 0;
+        errores = 0;
+        guardar();
+        location.reload();
+      } else if (claveInput.value.length >= esperada.length) {
+        claveInput.value = "";
+        claveInput.classList.add("error");
+        setTimeout(() => claveInput.classList.remove("error"), 500);
+      }
+    });
+
+    pintarReloj();
+    setInterval(pintarReloj, 1000);
+    cargar();
+    siguiente();
+  </script>
+</body>
+</html>
