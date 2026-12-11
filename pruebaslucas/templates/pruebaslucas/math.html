@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Math</title>
   <style>
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* iOS no agranda el texto en horizontal */
     html, body { height: 100%; margin: 0; background: #000; }
+    body { -webkit-tap-highlight-color: transparent; }
     body { font-family: "Comic Sans MS", "Chalkboard SE", "Arial Rounded MT Bold", sans-serif; }
 
     #juego {
@@ -104,10 +106,15 @@
       color: #fff;
       font-size: min(36vmin, 24vw);
       line-height: 1.4;   /* espacio para las colas de g, j, p, q, y y los palos de b, d, h... */
+      -webkit-user-select: none;
       user-select: none;
     }
 
-    button { font-family: inherit; cursor: pointer; border: none; }
+    button {
+      font-family: inherit; cursor: pointer; border: none;
+      -webkit-appearance: none; appearance: none;   /* Safari: sin estilo nativo de botón */
+      touch-action: manipulation;                    /* sin zoom por doble toque */
+    }
     .texto {
       font-size: 6vmin;
       padding: 1.5vmin 6vmin;
@@ -138,7 +145,7 @@
     #refrescar svg { width: 100%; height: 100%; display: block; }
     #candado {
       position: fixed;
-      inset: 0;
+      top: 0; right: 0; bottom: 0; left: 0;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -202,6 +209,7 @@
       font-size: min(20vmin, 11vw);
       line-height: 1.2;
       white-space: nowrap;
+      -webkit-user-select: none;
       user-select: none;
     }
     #opciones { display: flex; flex-direction: column; gap: 2vmin; width: 100%; align-items: center; }
@@ -334,8 +342,8 @@
     }
 
     const VOCES = { es: "es-MX", en: "en-US" };
-    const NOMBRES_HOMBRE = /david|mark|guy|ryan|eric|christopher|roger|steffan|davis|jason|tony|andrew|brian|pablo|raul|raúl|alvaro|álvaro|jorge|diego|carlos|enrique|alonso|tomas|tomás|gonzalo|lorenzo|manuel|sebastian|sebastián|roberto|\bmale\b|hombre/i;
-    const NOMBRES_MUJER = /female|zira|hazel|susan|helena|laura|sabela|elvira|sonia|mujer|jenny|aria|ava|emma|michelle|monica|mónica|paulina|lucia|lucía|samantha/i;
+    const NOMBRES_HOMBRE = /david|mark|guy|ryan|eric|christopher|roger|steffan|davis|jason|tony|andrew|brian|pablo|raul|raúl|alvaro|álvaro|jorge|diego|carlos|enrique|alonso|tomas|tomás|gonzalo|lorenzo|manuel|sebastian|sebastián|roberto|juan|alex|daniel|fred|aaron|arthur|oliver|thomas|\btom\b|\bmale\b|hombre/i;
+    const NOMBRES_MUJER = /female|zira|hazel|susan|helena|laura|sabela|elvira|sonia|mujer|jenny|aria|ava|emma|michelle|monica|mónica|paulina|lucia|lucía|samantha|karen|moira|tessa|fiona|victoria|allison|nicky|kate|serena|angelica|marisol|soledad|luciana|flo\b|shelley|sandy|grandma|reed/i;
 
     // Elige la voz masculina. Primero una multilingüe (la misma voz en los dos idiomas);
     // si no hay, una masculina del idioma actual (en español, mejor hispanoamericana).
@@ -517,9 +525,14 @@
     const AUDIO_BASE = "{% static 'pruebaslucas/audio/' %}";
     let audioActual = null;
 
+    function cancelarVoz() {
+      const ss = window.speechSynthesis;
+      if (ss && (ss.speaking || ss.pending)) ss.cancel();
+    }
+
     function detener() {
       if (audioActual) { audioActual.pause(); audioActual = null; }
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      if ("speechSynthesis" in window) cancelarVoz();
     }
 
     function hablar(caracter) {
@@ -538,13 +551,13 @@
 
     function hablarConVoz(caracter) {
       if (!("speechSynthesis" in window)) return;
-      window.speechSynthesis.cancel();
+      cancelarVoz();
       hablarTexto(numeroEnPalabras(Number(caracter), idioma));
     }
 
     function hablarTexto(texto) {
       if (!("speechSynthesis" in window)) return;
-      window.speechSynthesis.cancel();
+      cancelarVoz();
       const u = new SpeechSynthesisUtterance(texto);
       u.lang = VOCES[idioma];
       u.rate = 0.8;
