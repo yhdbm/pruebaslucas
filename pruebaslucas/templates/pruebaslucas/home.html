@@ -525,6 +525,8 @@
       comprobada = true;
       botonComprobar.disabled = true;
       if (acierto) aciertos++; else errores++;
+      detener();
+      if (acierto) sonarAplausos(); else sonarPedo();
       document.getElementById("aciertos").textContent = aciertos;
       document.getElementById("errores").textContent = errores;
       guardar();
@@ -541,6 +543,123 @@
       guardar();
       siguiente();
     }));
+
+    // Efectos de sonido sintetizados (sin archivos): aplausos y pedo.
+    let ctxAudio = null;
+    function audioCtx() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctxAudio) ctxAudio = new AC();
+      if (ctxAudio.state === "suspended") ctxAudio.resume();
+      return ctxAudio;
+    }
+
+    function ruido(ctx, seg) {
+      const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seg), ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return buf;
+    }
+
+    // Eco de sala corto: ruido que se apaga, usado como respuesta al impulso.
+    function salaImpulso(ctx) {
+      const n = Math.ceil(ctx.sampleRate * 0.7);
+      const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+      }
+      return buf;
+    }
+
+    // Una multitud: cientos de palmadas cortas, suaves y repartidas en estéreo.
+    // Entra deprisa, se mantiene y se apaga despacio, con un poco de eco.
+    function sonarAplausos() {
+      const ctx = audioCtx();
+      if (!ctx) return;
+      const t0 = ctx.currentTime + 0.02;
+      const dur = 2.6;
+
+      const maestro = ctx.createGain();
+      maestro.gain.value = 0.7;
+      const comp = ctx.createDynamicsCompressor();   // evita picos estridentes al solaparse
+      comp.threshold.value = -18;
+      comp.ratio.value = 6;
+      const sala = ctx.createConvolver();
+      sala.buffer = salaImpulso(ctx);
+      const seco = ctx.createGain(); seco.gain.value = 0.8;
+      const mojado = ctx.createGain(); mojado.gain.value = 0.35;
+      maestro.connect(seco).connect(comp);
+      maestro.connect(sala).connect(mojado).connect(comp);
+      comp.connect(ctx.destination);
+
+      const base = ruido(ctx, 1);
+      // Densidad: sube en ~0,3 s, se sostiene y cae con la cola final.
+      const densidad = x => x < 0.12 ? x / 0.12 : Math.pow(1 - (x - 0.12) / 0.88, 1.6);
+
+      for (let i = 0; i < 320; i++) {
+        // Más palmadas donde la densidad es alta (muestreo por rechazo).
+        let x;
+        do { x = Math.random(); } while (Math.random() > densidad(x));
+        const t = t0 + x * dur;
+        const fuerza = (0.25 + Math.random() * 0.75) * (0.4 + 0.6 * densidad(x));
+
+        const src = ctx.createBufferSource();
+        src.buffer = base;
+        src.playbackRate.value = 0.8 + Math.random() * 0.5;
+        const paso = ctx.createBiquadFilter();       // quita el siseo agudo
+        paso.type = "lowpass";
+        paso.frequency.value = 3500 + Math.random() * 1500;
+        const cuerpo = ctx.createBiquadFilter();     // el "clap" vive en medios, no en graves
+        cuerpo.type = "bandpass";
+        cuerpo.frequency.value = 900 + Math.random() * 1600;
+        cuerpo.Q.value = 0.9 + Math.random() * 0.8;
+        const g = ctx.createGain();
+        const largo = 0.025 + Math.random() * 0.04;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(fuerza, t + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0005, t + largo);
+        let salida = src.connect(paso).connect(cuerpo).connect(g);
+        if (ctx.createStereoPanner) {
+          const p = ctx.createStereoPanner();
+          p.pan.value = Math.random() * 1.6 - 0.8;
+          salida = salida.connect(p);
+        }
+        salida.connect(maestro);
+        src.start(t, Math.random() * 0.9, largo + 0.02);
+      }
+    }
+
+    // Tono grave que baja, con vibración rápida de amplitud y algo de ruido.
+    function sonarPedo() {
+      const ctx = audioCtx();
+      if (!ctx) return;
+      const t0 = ctx.currentTime, dur = 0.8;
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(110, t0);
+      osc.frequency.exponentialRampToValueAtTime(45, t0 + dur);
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 38;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 0.5;
+      const amp = ctx.createGain();
+      amp.gain.setValueAtTime(0.5, t0);
+      amp.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+      lfo.connect(lfoGain).connect(amp.gain);
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 500;
+      osc.connect(lp);
+      const src = ctx.createBufferSource();
+      src.buffer = ruido(ctx, dur);
+      const ng = ctx.createGain();
+      ng.gain.value = 0.15;
+      src.connect(ng).connect(lp);
+      lp.connect(amp).connect(ctx.destination);
+      osc.start(t0); lfo.start(t0); src.start(t0);
+      osc.stop(t0 + dur); lfo.stop(t0 + dur);
+    }
 
     // Guardado en el navegador: score y modo sobreviven a recargar la página.
     const CLAVE = "pruebaslucas.estado";
